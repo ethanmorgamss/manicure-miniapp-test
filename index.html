@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Запись на маникюр</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg:#f7f4ef; --fg:#1a1714; --accent:#D4AF37; --muted:#9a9288; }
+  * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  body { background: radial-gradient(1200px 600px at 50% -10%, #faf7f2 0%, var(--bg) 60%); color: var(--fg); font-family:'Inter',system-ui,sans-serif; margin:0; min-height:100vh; }
+  .serif { font-family:'Playfair Display',serif; }
+  .card { background:#fff; border-radius:28px; box-shadow:0 1px 0 rgba(255,255,255,0.6) inset,0 8px 30px rgba(26,23,20,0.06); border:1px solid rgba(26,23,20,0.04); }
+  .btn { transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+  .btn:active { transform: scale(0.97); }
+</style>
+</head>
+<body>
+<div id="root" class="max-w-md mx-auto px-6 py-8 pb-16"></div>
+<script>
+const tg = window.Telegram.WebApp;
+try { tg.expand(); } catch(e){}
+const API = "https://elk-saturate-parlor.ngrok-free.dev";
+const state = { step:1, date:null, time:null, refText:"", photo:null, sending:false };
+
+function haptic(){ try { tg.HapticFeedback.impactOccurred("light"); } catch(e){} }
+
+async function api(path, opts){ 
+  try { const r = await fetch(API+path, {...opts, headers:{"X-Telegram-Init-Data": tg.initData, "ngrok-skip-browser-warning": "1", ...(opts?.headers||{})}}); return await r.json(); }
+  catch(e){ tg.showAlert("Сервер недоступен"); return null; }
+}
+
+function render(){
+  const app = document.getElementById('root');
+  if (state.step===1) app.innerHTML = renderDate();
+  else if (state.step===2) app.innerHTML = renderTime();
+  else if (state.step===3) app.innerHTML = renderRef();
+  else if (state.step===4) app.innerHTML = renderConfirm();
+  else if (state.step===5) app.innerHTML = renderThanks();
+  bind();
+}
+
+function renderDate(){
+  const today = new Date();
+  let days = '';
+  for (let i=0;i<14;i++){
+    const d=new Date(today); d.setDate(today.getDate()+i);
+    const wd=(d.getDay()+6)%7;
+    const iso=d.toISOString().slice(0,10);
+    days += `<button class="card px-2 py-4 text-center transition-colors" style="${state.date===iso?'background:#1a1714;color:#fff':''}" data-date="${iso}">
+      <div class="text-[10px] tracking-wider uppercase" style="color:${state.date===iso?'rgba(255,255,255,0.6)':'#9a9288'}">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][wd]}</div>
+      <div class="serif text-2xl mt-1.5">${d.getDate()}</div>
+      <div class="text-[10px] mt-1" style="color:${state.date===iso?'rgba(255,255,255,0.6)':'#9a9288'}">${d.toLocaleString('ru',{month:'short'})}</div>
+    </button>`;
+  }
+  return `<div>
+    <h1 class="serif text-4xl font-medium leading-tight mb-2">Выберите<br/>день</h1>
+    <p class="text-[#9a9288] text-sm mb-8">Ближайшие две недели</p>
+    <div class="grid grid-cols-4 gap-2.5">${days}</div>
+    <div class="mt-10 flex justify-end">
+      <button ${state.date?'':'disabled'} onclick="if(state.date){state.step=2;haptic();render();}" class="btn bg-[#1a1714] text-white px-8 py-3.5 rounded-full text-sm font-medium tracking-wide disabled:opacity-30">Продолжить</button>
+    </div>
+  </div>`;
+}
+
+function renderTime(){
+  return `<div>
+    <button onclick="state.step=1;render();" class="text-[#9a9288] text-sm mb-6">← Назад</button>
+    <h1 class="serif text-4xl font-medium leading-tight mb-2">Время</h1>
+    <p class="text-[#9a9288] text-sm mb-8">${state.date||''}</p>
+    <div id="slots" class="grid grid-cols-3 gap-2.5"><div class="text-[#9a9288]">Загрузка...</div></div>
+    <div class="mt-10 flex justify-end">
+      <button ${state.time?'':'disabled'} onclick="if(state.time){state.step=3;haptic();render();}" class="btn bg-[#1a1714] text-white px-8 py-3.5 rounded-full text-sm font-medium tracking-wide disabled:opacity-30">Продолжить</button>
+    </div>
+  </div>`;
+}
+
+async function loadSlots(){
+  const data = await api(`/api/slots?date=${state.date}`);
+  if(!data) return;
+  const el = document.getElementById('slots');
+  if(!el) return;
+  el.innerHTML = data.slots.map(s=>`<button onclick="state.time='${s.time}';haptic();render();" class="card py-4 text-center text-sm font-medium transition-colors" style="${state.time===s.time?'background:#1a1714;color:#fff':''} ${!s.available?'opacity:0.3;pointer-events:none':''}">${s.time}</button>`).join('');
+}
+
+function renderRef(){
+  return `<div>
+    <button onclick="state.step=2;render();" class="text-[#9a9288] text-sm mb-6">← Назад</button>
+    <h1 class="serif text-4xl font-medium leading-tight mb-2">Референс</h1>
+    <p class="text-[#9a9288] text-sm mb-8">Необязательно — опишите дизайн и/или фото</p>
+    <textarea id="refText" class="card w-full p-5 text-sm resize-none outline-none mb-4" rows="4" placeholder="Например: френч с золотой полоской...">${state.refText}</textarea>
+    <label class="card block p-6 text-center cursor-pointer">
+      <input type="file" accept="image/*" class="hidden" id="photoInput">
+      <div class="serif text-4xl mb-2 opacity-60">📷</div>
+      <div class="text-sm text-[#9a9288]">${state.photo?'Фото выбрано ✓':'Прикрепить фото'}</div>
+    </label>
+    <div class="mt-10 flex justify-end">
+      <button onclick="state.refText=document.getElementById('refText').value; state.step=4;haptic();render();" class="btn bg-[#1a1714] text-white px-8 py-3.5 rounded-full text-sm font-medium tracking-wide">Продолжить</button>
+    </div>
+  </div>`;
+}
+
+function renderConfirm(){
+  return `<div>
+    <button onclick="state.step=3;render();" class="text-[#9a9288] text-sm mb-6">← Назад</button>
+    <h1 class="serif text-4xl font-medium leading-tight mb-2">Проверка</h1>
+    <p class="text-[#9a9288] text-sm mb-8">Всё верно?</p>
+    <div class="card p-6 space-y-4">
+      <div class="flex justify-between items-baseline"><span class="text-xs tracking-wider uppercase text-[#9a9288]">Дата</span><span class="serif text-lg">${state.date}</span></div>
+      <div class="h-px bg-black/5"></div>
+      <div class="flex justify-between items-baseline"><span class="text-xs tracking-wider uppercase text-[#9a9288]">Время</span><span class="serif text-lg">${state.time}</span></div>
+      <div class="h-px bg-black/5"></div>
+      <div class="flex justify-between items-baseline gap-4"><span class="text-xs tracking-wider uppercase text-[#9a9288]">Референс</span><span class="text-sm text-right max-w-[60%]">${state.refText||'—'}${state.photo?' + фото':''}</span></div>
+    </div>
+    <div class="mt-10">
+      <button id="submitBtn" onclick="submit();" class="btn bg-[#1a1714] text-white w-full py-4 rounded-full text-sm font-medium tracking-wide disabled:opacity-50">${state.sending?'Отправка...':'Записаться'}</button>
+    </div>
+  </div>`;
+}
+
+function renderThanks(){
+  return `<div class="text-center pt-24">
+    <div class="mx-auto mb-8 w-16 h-16 rounded-full border border-[#1a1714]/20 flex items-center justify-center">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1a1714" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 L10 17.5 L19 7.5"/></svg>
+    </div>
+    <h1 class="serif text-4xl font-medium mb-3">Спасибо</h1>
+    <p class="text-[#9a9288] text-sm">Мастер свяжется с вами для подтверждения</p>
+    <p class="text-[#9a9288] text-sm mt-1">${state.date} · ${state.time}</p>
+    <button onclick="tg.close();" class="btn bg-[#1a1714] text-white px-10 py-3.5 rounded-full text-sm font-medium tracking-wide mt-12">Закрыть</button>
+  </div>`;
+}
+
+async function submit(){
+  state.sending=true; render();
+  const fd = new FormData();
+  fd.append('date', state.date);
+  fd.append('time', state.time);
+  fd.append('ref_text', state.refText);
+  if (state.photo) {
+    const blob = await (await fetch(state.photo)).blob();
+    fd.append('photo', blob, 'ref.jpg');
+  }
+  const r = await api('/api/book', { method:'POST', body: fd });
+  if (r && r.ok) { state.step=5; }
+  else { tg.showAlert("Ошибка записи"); state.step=4; }
+  state.sending=false; render();
+}
+
+function bind(){
+  document.querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>{ state.date=b.dataset.date; haptic(); render(); });
+  if (state.step===2) loadSlots();
+  if (state.step===3) {
+    const pi=document.getElementById('photoInput');
+    if(pi) pi.onchange=e=>{
+      const f=e.target.files[0]; if(!f) return;
+      const img=new Image(); const r=new FileReader();
+      r.onload=ev=>{ img.onload=()=>{ const c=document.createElement('canvas'); const max=800; let w=img.width,h=img.height; if(w>max){h=Math.round(h*max/w);w=max;} c.width=w;c.height=h; c.getContext('2d').drawImage(img,0,0,w,h); state.photo=c.toDataURL('image/jpeg',0.7); haptic(); render(); }; img.src=ev.target.result; };
+      r.readAsDataURL(f);
+    };
+  }
+}
+
+render();
+</script>
+</body>
+</html>
